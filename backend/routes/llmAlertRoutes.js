@@ -12,7 +12,7 @@ const llmService = new LLMAlertDescriptionService({
   provider: llmProvider,
   apiKey: process.env.LLM_API_KEY,
   model: process.env.LLM_MODEL || 'gpt-3.5-turbo',
-  endpoint: process.env.LLM_ENDPOINT || 'http://localhost:8000/generate',
+  endpoint: process.env.LLM_ENDPOINT, // only used for self-hosted providers (e.g. ollama)
   timeout: 5000
 });
 

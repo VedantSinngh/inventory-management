@@ -22,9 +22,11 @@ export const validateEnv = () => {
   const optional = {
     'NODE_ENV': { default: 'development' },
     'PORT': { default: '5000' },
-    'CORS_ORIGIN': { default: 'http://localhost:3000' },
-    'SOCKET_IO_CORS_ORIGIN': { default: 'http://localhost:3000' },
-    'FRONTEND_URL': { default: 'http://localhost:3000' },
+    'CORS_ORIGIN': { default: 'http://localhost:5173' }, // comma-separated list allowed
+    'SOCKET_IO_CORS_ORIGIN': { default: null }, // optional, merged with CORS_ORIGIN
+    'CORS_ORIGIN_REGEX': { default: null },
+    'TRUST_PROXY': { default: null },
+    'FRONTEND_URL': { default: 'http://localhost:5173' },
     'JWT_EXPIRES_IN': { default: '30d' },
     'MAPS_PROVIDER': { default: 'osm' },
     'LLM_PROVIDER': { default: 'groq' },
@@ -82,29 +84,41 @@ export const validateEnv = () => {
 
   // Conditional Required Rules:
   
-  // 1. SMTP is required only if NODE_ENV=production
+  const warnings = [];
+
+  // 1. Production-only rules
   if (process.env.NODE_ENV === 'production') {
-    const smtpFields = ['SMTP_USER', 'SMTP_PASS'];
-    smtpFields.forEach(field => {
+    // SMTP: emailService already degrades gracefully (logs a warning, emails are not sent),
+    // so missing credentials should not stop the API from booting.
+    ['SMTP_USER', 'SMTP_PASS'].forEach(field => {
       if (!process.env[field]) {
-        missingVars.push(`${field} - Required in production for SMTP email service`);
+        warnings.push(`${field} not set - verification/reset emails will NOT be sent`);
       }
     });
 
-    if (!process.env.CORS_ORIGIN || process.env.CORS_ORIGIN.includes('localhost')) {
-      invalidVars.push('CORS_ORIGIN must be set to production domain in production environment');
+    // CORS: at least one real (non-localhost) frontend origin, or a regex, must be configured.
+    const origins = `${process.env.CORS_ORIGIN || ''},${process.env.SOCKET_IO_CORS_ORIGIN || ''}`
+      .split(',').map(s => s.trim()).filter(Boolean);
+    const hasPublicOrigin = origins.some(o => !/localhost|127\.0\.0\.1/.test(o));
+    if (!hasPublicOrigin && !process.env.CORS_ORIGIN_REGEX) {
+      invalidVars.push('CORS_ORIGIN must include your deployed frontend origin (e.g. https://your-app.vercel.app) in production');
     }
-    if (!process.env.SOCKET_IO_CORS_ORIGIN || process.env.SOCKET_IO_CORS_ORIGIN.includes('localhost')) {
-      invalidVars.push('SOCKET_IO_CORS_ORIGIN must be set to production domain in production environment');
+
+    if (!process.env.FRONTEND_URL || process.env.FRONTEND_URL.includes('localhost')) {
+      warnings.push('FRONTEND_URL points to localhost - links in emails will be wrong');
     }
   }
 
-  // 2. LLM_API_KEY is required only if LLM_PROVIDER is openai, anthropic, or groq
+  // 2. LLM_API_KEY: the replenishment agent falls back to a deterministic rule-based
+  //    planner and alert descriptions fall back to templates when no LLM is configured,
+  //    so a missing key is a warning, not a boot failure.
   const llmProvider = (process.env.LLM_PROVIDER || '').toLowerCase();
   const requiresLlmKey = ['openai', 'anthropic', 'groq'].includes(llmProvider);
   if (requiresLlmKey && !process.env.LLM_API_KEY) {
-    missingVars.push(`LLM_API_KEY - Required when LLM_PROVIDER is '${llmProvider}'`);
+    warnings.push(`LLM_API_KEY not set for LLM_PROVIDER='${llmProvider}' - AI features use rule-based fallbacks`);
   }
+
+  warnings.forEach(w => console.warn(`⚠️  ${w}`));
 
   // Report errors
   if (missingVars.length > 0 || invalidVars.length > 0) {

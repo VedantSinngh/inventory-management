@@ -33,13 +33,28 @@ import Order from './models/Order.js';
 import { protect } from './middleware/auth.js';
 import { validateEnv } from './middleware/validateEnv.js';
 import logger from './services/logger.js';
+import { buildOriginChecker } from './middleware/corsConfig.js';
+import mongoose from 'mongoose';
 
 dotenv.config();
 
-// Validate environment variables before anything else
-validateEnv();
+// Validate environment variables before anything else.
+// Print to stderr explicitly: winston's exception handler would otherwise send this
+// only to logs/exceptions.log, which is invisible in hosted logs (e.g. Render).
+try {
+  validateEnv();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 const app = express();
+
+// Behind Render's proxy: trust X-Forwarded-For so rate limiting keys on the real client IP
+if (process.env.TRUST_PROXY !== undefined || process.env.NODE_ENV === 'production') {
+  const hops = Number(process.env.TRUST_PROXY ?? 1);
+  app.set('trust proxy', Number.isNaN(hops) ? 1 : hops);
+}
 
 // Security: Add Helmet middleware for security headers
 app.use(helmet());
@@ -50,20 +65,14 @@ app.use(compression());
 // Request logging
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
-// Define allowed origins BEFORE using them
-const allowedOrigins = [
-  process.env.CORS_ORIGIN || 'http://localhost:5173',
-  process.env.SOCKET_IO_CORS_ORIGIN || 'http://localhost:5173',
-  'https://inventory-vs.vercel.app',
-  'https://inventory-management-frontend-ten-gray.vercel.app',
-  'https://inventory-management-frontend.vercel.app'
-];
+// Allowed origins come from CORS_ORIGIN / SOCKET_IO_CORS_ORIGIN / CORS_ORIGIN_REGEX (see middleware/corsConfig.js)
+const checkOrigin = buildOriginChecker();
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: {
-    origin: allowedOrigins,
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    origin: checkOrigin,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true
   },
   transports: ['websocket', 'polling']
@@ -71,13 +80,7 @@ const io = new Server(httpServer, {
 
 // Middleware
 app.use(cors({
-  origin: function(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
+  origin: checkOrigin,
   credentials: true
 }));
 app.use(express.json());
@@ -144,9 +147,15 @@ app.get('/api/analytics/reorder-suggestions', protect, async (req, res) => {
 });
 
 // Health check endpoint
+// Used by Render's healthCheckPath: returns 503 until MongoDB is connected.
 app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'OK',
+  const dbStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
+  const dbState = dbStates[mongoose.connection.readyState] || 'unknown';
+  const healthy = dbState === 'connected';
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'OK' : 'DEGRADED',
+    database: dbState,
+    uptimeSeconds: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV,
     version: '1.0.0'
