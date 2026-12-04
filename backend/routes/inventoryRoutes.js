@@ -10,7 +10,7 @@ const router = express.Router();
  * GET /api/inventory/dead-stock
  * Detect items with zero movement > 90 days and calculate liquidation options
  */
-router.get('/dead-stock', protect, authorize(['ADMIN', 'MANAGER']), async (req, res) => {
+router.get('/dead-stock', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);

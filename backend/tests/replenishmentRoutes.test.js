@@ -220,24 +220,35 @@ test('Replenishment Routes & Approval Flow Integration Tests', async (t) => {
     const slowApp = buildTestApp({ agentService: slowAgent });
     const slowRequest = supertest(slowApp);
 
-    // Start first run (in-flight)
+    // Start first run (in-flight).
+    // NOTE: supertest requests are lazy; they are only sent when .then()/.end() is called.
+    // Without the .then() below, run1 was never dispatched, run2 became the "first" run,
+    // blocked on the paused agent, and the whole test file hung forever.
     const run1Promise = slowRequest.post('/api/replenishment/run')
       .set('Authorization', `Bearer ${managerToken}`)
-      .send({});
+      .send({})
+      .then(res => res);
 
-    // Small delay to ensure first run enters router lock
-    await new Promise(r => setTimeout(r, 20));
+    // Wait until run1 is actually inside the agent (holding the per-user lock)
+    // instead of relying on a fixed sleep.
+    const deadline = Date.now() + 5000;
+    while (!unpause && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+    assert.ok(unpause, 'First run should reach the agent within 5s');
 
-    // Second concurrent run by same manager
-    const run2Res = await slowRequest.post('/api/replenishment/run')
-      .set('Authorization', `Bearer ${managerToken}`)
-      .send({});
+    try {
+      // Second concurrent run by same manager
+      const run2Res = await slowRequest.post('/api/replenishment/run')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({});
 
-    assert.equal(run2Res.status, 429, 'Second concurrent run must return 429');
-
-    // Unpause first run and clean up
-    unpause();
-    await run1Promise;
+      assert.equal(run2Res.status, 429, 'Second concurrent run must return 429');
+    } finally {
+      // Always release run1 so a failing assertion can't hang the suite
+      unpause();
+      await run1Promise;
+    }
   });
 
   await t.test('ADMIN can fetch plans list (GET /plans) and single plan (GET /plans/:id)', async () => {

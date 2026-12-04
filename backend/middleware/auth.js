@@ -33,12 +33,18 @@ export const admin = (req, res, next) => {
 };
 
 // Role-based authorization factory
-export const authorize = (...allowedRoles) => (req, res, next) => {
-  if (!req.user || !allowedRoles.includes(req.user.role)) {
-    return res.status(403).json({ 
-      message: `Not authorized. Required roles: ${allowedRoles.join(', ')}` 
-    });
-  }
-  next();
+// Accepts authorize('ADMIN', 'MANAGER') or authorize(['ADMIN', 'MANAGER']).
+// (The array form used to deny every role, because ['ADMIN','MANAGER'].includes('ADMIN')
+//  was evaluated against [['ADMIN','MANAGER']].)
+export const authorize = (...roles) => {
+  const allowedRoles = roles.flat();
+  return (req, res, next) => {
+    if (!req.user || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        message: `Not authorized. Required roles: ${allowedRoles.join(', ')}`
+      });
+    }
+    next();
+  };
 };
 

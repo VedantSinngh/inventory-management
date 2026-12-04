@@ -20,7 +20,7 @@ const llmService = new LLMAlertDescriptionService({
  * POST /api/alerts/generate-description/:alertId
  * Generate human-readable description for an alert using LLM
  */
-router.post('/generate-description/:alertId', protect, authorize(['ADMIN', 'MANAGER']), async (req, res) => {
+router.post('/generate-description/:alertId', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {
     const alert = await Alert.findById(req.params.alertId)
       .populate('relatedEntities.product', 'name sku stock reorderPoint lowStockThreshold')
@@ -75,7 +75,7 @@ router.post('/generate-description/:alertId', protect, authorize(['ADMIN', 'MANA
  * POST /api/alerts/generate-batch-descriptions
  * Batch generate descriptions for multiple alerts
  */
-router.post('/generate-batch-descriptions', protect, authorize(['ADMIN']), async (req, res) => {
+router.post('/generate-batch-descriptions', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { alertIds = [], limit = 50 } = req.body;
 
@@ -167,7 +167,7 @@ router.get('/llm/health', protect, async (req, res) => {
  * PUT /api/alerts/:id/update-description
  * Manually update alert description
  */
-router.put('/:id/update-description', protect, authorize(['ADMIN', 'MANAGER']), async (req, res) => {
+router.put('/:id/update-description', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {
     const { description } = req.body;
 
@@ -214,7 +214,7 @@ router.put('/:id/update-description', protect, authorize(['ADMIN', 'MANAGER']), 
  * POST /api/alerts/configure-llm
  * Configure LLM provider (admin only)
  */
-router.post('/configure-llm', protect, authorize(['ADMIN']), async (req, res) => {
+router.post('/configure-llm', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { provider, apiKey, endpoint, model } = req.body;
 
