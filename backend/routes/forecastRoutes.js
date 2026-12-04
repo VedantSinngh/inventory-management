@@ -8,7 +8,7 @@ const router = express.Router();
 // Generate forecast for a product
 router.post('/generate', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {
-    const { productId, method, period, historicalPeriodMonths, forecastPeriodMonths, confidence } = req.body;
+    const { productId, method, period, historicalPeriodMonths, forecastPeriodMonths, confidence, horizonWeeks } = req.body;
 
     if (!productId) {
       return res.status(400).json({ message: 'Product ID is required' });
@@ -19,7 +19,8 @@ router.post('/generate', protect, authorize('ADMIN', 'MANAGER'), async (req, res
       period: period || 'MONTHLY',
       historicalPeriodMonths: historicalPeriodMonths || 12,
       forecastPeriodMonths: forecastPeriodMonths || 6,
-      confidence: confidence ? Number(confidence) : 0.8
+      confidence: confidence ? Number(confidence) : 0.8,
+      horizonWeeks: horizonWeeks ? Math.min(Math.max(parseInt(horizonWeeks, 10) || 4, 1), 12) : 4
     });
 
     res.json(forecast);

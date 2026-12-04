@@ -27,6 +27,8 @@ import financeRoutes from './routes/financeRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import importRoutes from './routes/importRoutes.js';
 import replenishmentRoutes from './routes/replenishmentRoutes.js';
+import mlRoutes from './routes/mlRoutes.js';
+import { startDriftCron } from './services/driftMonitorService.js';
 import { startExchangeRateCron } from './services/currencyCronService.js';
 import Product from './models/Product.js';
 import Order from './models/Order.js';
@@ -109,6 +111,7 @@ app.use('/api/finance', financeRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/import', importRoutes);
 app.use('/api/replenishment', replenishmentRoutes);
+app.use('/api/ml', mlRoutes);
 
 // Analytics endpoint
 app.get('/api/analytics/reorder-suggestions', protect, async (req, res) => {
@@ -328,7 +331,10 @@ const PORT = process.env.PORT || 5000;
     
     // Start background exchange rate cron
     startExchangeRateCron();
-    
+
+    // Daily model-drift check against the ML service (no-op when ML_SERVICE_URL is unset)
+    startDriftCron();
+
     httpServer.listen(PORT, () => {
       const message = '\nSERVER STARTED SUCCESSFULLY\nPort: ' + PORT + '\nEnvironment: ' + process.env.NODE_ENV + '\nTime: ' + new Date().toISOString();
       logger.info(message);

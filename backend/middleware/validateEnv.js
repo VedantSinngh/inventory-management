@@ -44,7 +44,12 @@ export const validateEnv = () => {
     'MAPBOX_API_KEY': { default: null },
     'GOOGLE_MAPS_API_KEY': { default: null },
     'REPLENISHMENT_MAX_PRODUCTS': { default: '10' },
-    'REPLENISHMENT_MODEL': { default: 'openai/gpt-oss-120b' }
+    'REPLENISHMENT_MODEL': { default: 'openai/gpt-oss-120b' },
+    'ML_SERVICE_URL': { default: null }, // Python forecasting service; unset = statistical methods only
+    'ML_API_KEY': { default: null },
+    'ML_TIMEOUT_MS': { default: '8000' },
+    'ML_DRIFT_TIMEOUT_MS': { default: '90000' },
+    'DRIFT_CRON': { default: '0 3 * * *' }
   };
 
   const missingVars = [];

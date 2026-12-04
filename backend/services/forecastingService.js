@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Forecast from '../models/Forecast.js';
 import Product from '../models/Product.js';
+import { mlClient, MlServiceError } from './mlClient.js';
+import { getWeeklySeries, toMlPayload } from './salesSeriesService.js';
 
 // Two-sided standard-normal quantiles for the supported confidence levels
 const Z_SCORES = { 0.8: 1.2816, 0.9: 1.6449, 0.95: 1.96, 0.99: 2.5758 };
@@ -30,6 +32,10 @@ class ForecastingService {
       throw err;
     }
     const productObjectId = new mongoose.Types.ObjectId(String(productId));
+
+    if (method === 'ML_GRADIENT_BOOSTING') {
+      return this.generateMlForecast(productObjectId, options);
+    }
 
     try {
       // Get historical sales data
@@ -91,6 +97,77 @@ class ForecastingService {
       console.error('Forecast generation error:', error);
       throw error;
     }
+  }
+
+  /**
+   * Weekly forecast from the Python ML service (ml/), with automatic fallback.
+   *
+   * If the service is not configured, unreachable (e.g. a sleeping free-tier
+   * instance), times out or rejects the input, the same weekly history is forecast
+   * with exponential smoothing and the reason is stored in forecast.fallbackReason,
+   * so the caller always gets a forecast and can see which method produced it.
+   */
+  async generateMlForecast(productObjectId, options = {}) {
+    const { horizonWeeks = 4, confidence = 0.8, historyWeeks = 156 } = options;
+    const product = await Product.findById(productObjectId).select('sku name').lean();
+    if (!product) {
+      const err = new Error('Product not found');
+      err.status = 404;
+      throw err;
+    }
+
+    const [series] = await getWeeklySeries([productObjectId], historyWeeks);
+    if (!series || series.history.length < 3) {
+      const err = new Error('Insufficient weekly sales history for forecasting (need at least 3 weeks)');
+      err.status = 422;
+      throw err;
+    }
+    const weekly = series.history.map((p) => ({ date: new Date(`${p.week}T00:00:00Z`), quantity: p.quantity }));
+
+    let predicted, ci, model, fallbackReason, usedMethod = 'ML_GRADIENT_BOOSTING';
+    try {
+      const resp = await mlClient.forecast(toMlPayload([series]), { horizon: horizonWeeks, level: confidence });
+      const fc = resp.forecasts[0];
+      if (fc.method !== 'gbm') {
+        // Service itself fell back (too little history): record that honestly
+        fallbackReason = fc.warning || `ML service used ${fc.method}`;
+      }
+      predicted = Math.round(fc.mean[0]);
+      ci = {
+        lower: fc.lower ? Math.round(fc.lower[0]) : null,
+        upper: fc.upper ? Math.round(fc.upper[0]) : null,
+        confidence
+      };
+      model = { name: fc.method, version: resp.model_version, horizon: fc.mean, lower: fc.lower || [], upper: fc.upper || [], weeks: fc.weeks };
+    } catch (err) {
+      if (!(err instanceof MlServiceError)) throw err;
+      usedMethod = 'EXPONENTIAL_SMOOTHING';
+      fallbackReason = `ML service unavailable (${err.message}); used exponential smoothing`;
+      const es = this.exponentialSmoothing(weekly, horizonWeeks);
+      const acc = this.calculateAccuracy(weekly, 'EXPONENTIAL_SMOOTHING');
+      predicted = es.predictedDemand;
+      ci = this.calculateConfidenceInterval(predicted, acc, confidence);
+      model = { name: 'ses_fallback', horizon: Array(horizonWeeks).fill(predicted) };
+    }
+
+    const doc = new Forecast({
+      product: productObjectId,
+      forecastDate: new Date(),
+      period: 'WEEKLY',
+      method: usedMethod,
+      historicalData: {
+        periodStart: weekly[0].date,
+        periodEnd: weekly[weekly.length - 1].date,
+        salesData: weekly,
+        averageDemand: weekly.reduce((s, d) => s + d.quantity, 0) / weekly.length,
+        demandVariance: this.calculateVariance(weekly.map((d) => d.quantity)),
+        trend: this.calculateTrend(weekly)
+      },
+      forecast: { predictedDemand: predicted, confidenceInterval: ci, model, fallbackReason },
+      recommendations: this.generateRecommendations({ predictedDemand: predicted }, weekly)
+    });
+    await doc.save();
+    return doc;
   }
 
   /**

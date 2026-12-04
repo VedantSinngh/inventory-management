@@ -46,8 +46,13 @@ const forecastSchema = new mongoose.Schema({
     model: {
       name: String,
       version: String,
-      horizon: [Number] // per-step predictions
+      horizon: [Number], // per-step predictions (mean)
+      lower: [Number],
+      upper: [Number],
+      weeks: [String]
     },
+    // Set when the ML service was requested but a statistical method was used instead
+    fallbackReason: String,
     seasonalFactors: [Number] // For seasonal forecasting
   },
   factors: {
