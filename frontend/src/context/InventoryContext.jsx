@@ -4,8 +4,7 @@ import { AuthContext } from './AuthContext';
 
 export const InventoryContext = createContext();
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+import { API_URL, SOCKET_URL } from '../config';
 
 // Create axios-like API helper
 const createApiClient = (token) => {

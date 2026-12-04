@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 export const AuthContext = createContext();
 
-const API_URL = import.meta.env.VITE_API_URL || '/api';
+import { API_URL } from '../config';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);

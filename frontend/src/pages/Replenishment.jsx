@@ -19,7 +19,7 @@ import { io } from 'socket.io-client';
 import api from '../services/api';
 import { AuthContext } from '../context/AuthContext';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+import { SOCKET_URL } from '../config';
 
 const Replenishment = () => {
   const { user } = useContext(AuthContext);

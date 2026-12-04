@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { TOMTOM_KEY } from '../config';
 import { Search, MapPin, Loader2, X } from 'lucide-react';
 
 // Helper to highlight matching text
@@ -59,7 +60,7 @@ export default function LocationAutocomplete({ placeholder, value, onChange, onS
     
     setLoading(true);
     try {
-      const tomtomKey = import.meta.env.VITE_TOMTOM_KEY || 'N4g0niHg4iTxrHs25Lpivqt9GcM6bh3d';
+      const tomtomKey = TOMTOM_KEY;
       const res = await fetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(searchText)}.json?key=${tomtomKey}&typeahead=true&limit=6`);
       const data = await res.json();
       

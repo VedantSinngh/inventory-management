@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext, useCallback, useRef } from 'react';
+import { TOMTOM_KEY } from '../config';
 import { InventoryContext } from '../context/InventoryContext';
 import LeafletMap from '../components/LeafletMap';
 import LocationAutocomplete from '../components/LocationAutocomplete';
@@ -79,7 +80,7 @@ function RouteOptimizerPanel({ shipment, api, onClose }) {
         const oLat = shipment.originAddress.latitude;
         const dLng = shipment.destinationAddress.longitude;
         const dLat = shipment.destinationAddress.latitude;
-        const tomtomKey = import.meta.env.VITE_TOMTOM_KEY || 'N4g0niHg4iTxrHs25Lpivqt9GcM6bh3d';
+        const tomtomKey = TOMTOM_KEY;
         const url = `https://api.tomtom.com/routing/1/calculateRoute/${oLat},${oLng}:${dLat},${dLng}/json?key=${tomtomKey}&traffic=true`;
         fetch(url).then(r => r.json()).then(d => {
           const pts = d.routes?.[0]?.legs?.[0]?.points || [];

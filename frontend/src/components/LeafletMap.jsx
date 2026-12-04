@@ -13,6 +13,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { TOMTOM_KEY } from '../config';
 
 // Dynamically load Leaflet CSS + JS from CDN once
 let leafletLoaded = false;
@@ -102,19 +103,27 @@ const LeafletMap = ({
         zoomControl: true,
       });
 
-      const tomtomKey = import.meta.env.VITE_TOMTOM_KEY || 'N4g0niHg4iTxrHs25Lpivqt9GcM6bh3d';
+      const tomtomKey = TOMTOM_KEY;
       
-      // Base map
-      L.tileLayer(`https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${tomtomKey}`, {
-        attribution: '© TomTom',
-        maxZoom: 19,
-      }).addTo(map);
+      if (tomtomKey) {
+        // Base map (TomTom)
+        L.tileLayer(`https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${tomtomKey}`, {
+          attribution: '© TomTom',
+          maxZoom: 19,
+        }).addTo(map);
 
-      // Traffic overlay
-      L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${tomtomKey}`, {
-        maxZoom: 19,
-        opacity: 0.8
-      }).addTo(map);
+        // Traffic overlay
+        L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${tomtomKey}`, {
+          maxZoom: 19,
+          opacity: 0.8
+        }).addTo(map);
+      } else {
+        // No VITE_TOMTOM_KEY configured: fall back to OpenStreetMap tiles (no traffic layer)
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap contributors',
+          maxZoom: 19,
+        }).addTo(map);
+      }
 
       mapRef.current = map;
       setReady(true);

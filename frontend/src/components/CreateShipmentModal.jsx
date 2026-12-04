@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { TOMTOM_KEY } from '../config';
 import { X, MapPin, Truck, AlertTriangle, Loader2 } from 'lucide-react';
 import LeafletMap from './LeafletMap';
 import LocationAutocomplete from './LocationAutocomplete';
@@ -36,7 +37,7 @@ export default function CreateShipmentModal({ api, onCreated, onClose }) {
   // When both coords set, fetch TomTom route preview
   useEffect(() => {
     if (!origin?.lat || !destination?.lat) { setRoutePreview([]); return; }
-    const tomtomKey = import.meta.env.VITE_TOMTOM_KEY || 'N4g0niHg4iTxrHs25Lpivqt9GcM6bh3d';
+    const tomtomKey = TOMTOM_KEY;
     const url = `https://api.tomtom.com/routing/1/calculateRoute/${origin.lat},${origin.lng}:${destination.lat},${destination.lng}/json?key=${tomtomKey}&traffic=true`;
     fetch(url).then(r => r.json()).then(d => {
       const pts = d.routes?.[0]?.legs?.[0]?.points || [];
@@ -45,7 +46,7 @@ export default function CreateShipmentModal({ api, onCreated, onClose }) {
   }, [origin?.lat, origin?.lng, destination?.lat, destination?.lng]);
 
   const handleMapPick = (lat, lng) => {
-    const tomtomKey = import.meta.env.VITE_TOMTOM_KEY || 'N4g0niHg4iTxrHs25Lpivqt9GcM6bh3d';
+    const tomtomKey = TOMTOM_KEY;
     if (pickMode === 'origin') {
       setOrigin(prev => ({ ...prev, lat, lng }));
       setForm(f => ({ ...f, originCity: `${lat.toFixed(4)}, ${lng.toFixed(4)}` }));
