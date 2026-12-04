@@ -1,108 +1,59 @@
-# Stock.IMS - Inventory Management System
+# Stock.IMS: inventory management with ML demand forecasting
 
-A robust, full-stack Inventory Management System designed to handle complex supply chain operations with a sleek, minimalist user interface inspired by modern editorial designs.
+A full-stack inventory and supply-chain app with role-based access: products, orders, warehouses, shipments, alerts and an LLM replenishment assistant. It also includes a **Python ML service** for weekly demand forecasts with prediction intervals and **daily drift monitoring**.
 
-## 🚀 Features
+**Live demo:** not deployed yet. See [DEPLOY.md](DEPLOY.md) (Render + Vercel + MongoDB Atlas).
 
-- **Real-Time Dashboard**: Live socket connections provide instant updates on stock movements, order statuses, and system alerts.
-- **Role-Based Access Control (RBAC)**: Secure operations with distinct `ADMIN`, `MANAGER`, and `STAFF` roles. Access and actions are strictly enforced on both the frontend UI and backend API.
-- **Inventory & Product Management**: Track SKUs across multiple zones and warehouses. Keep tabs on low-stock thresholds and capacity utilization.
-- **Order Processing**: Manage Sales and Purchase orders. Line items auto-calculate against stock reserves.
-- **Supplier Network**: Maintain supplier records, contact info, lead times, and performance variability metrics.
-- **Warehouse Management**: Visualize capacity, storage utilization, and stock distribution across multiple facilities.
-- **Reorder Engine**: Predictive analytics and historical demand metrics to auto-suggest or generate critical purchase orders.
-- **Editorial UI/UX**: An off-white canvas with warm near-black ink typography (Waldenburg Light and Inter), avoiding noisy saturated colors for a focused, premium workspace.
+## Architecture
+```
+React + Vite (Vercel) ──HTTPS / WSS──▶ Node/Express + Socket.io (Render) ──▶ MongoDB Atlas
+                                            │  weekly series {sku, week, qty}  (X-API-Key, 8 s timeout)
+                                            ▼
+                               Python FastAPI + scikit-learn (Render)
+                               /v1/forecast · /v1/drift · /v1/metrics
+```
+- The backend calls the ML service for `ML_GRADIENT_BOOSTING` forecasts. If the service is down, it **falls back to exponential smoothing** and records why.
+- A daily cron sends recent sales to `/v1/drift`, stores a `DriftReport`, and raises a `MODEL_DRIFT` alert when needed. The Analytics page shows model health.
+- LLM replenishment agent: read-only tools, server-side validation, human approval, and PII redaction ([docs/REPLENISHMENT_AGENT.md](docs/REPLENISHMENT_AGENT.md)).
 
----
+## ML results (synthetic data: the repo has no real sales history)
+| Method | WAPE (rolling backtest, 13 origins, 1–4 weeks) |
+|---|---|
+| **GBM (ml/)** | **37.7%** |
+| Exponential smoothing (previous app method) | 39.1% |
+| SMA-3 / seasonal naive / naive | 40.4% / 47.4% / 48.9% |
 
-## 📸 Screenshots
+- The GBM−SES gap is −1.3 pt (95% CI −4.6 to +1.5), which is **not significant**. GBM is better on lumpy SKUs and worse on intermittent ones.
+- 80% intervals cover 78.6% of actuals out of sample.
+- Drift monitor, measured by simulation: 0/25 false alarms and 100% detection of ×0.5, ×2 and ×3 level shifts.
+- Measured latency on a laptop: 39 ms p50 for 1 series and 88 ms p50 for 20 series in one batch.
+- Details: [ml/README.md](ml/README.md), including the experiment log (v1 lost to the baseline and why), [reports/backtest.md](ml/reports/backtest.md) and [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
 
-*(Add your UI screenshots here!)*
+## Bugs found and fixed (with regression tests)
+- Passing `authorize([...])` an array made every role, **including ADMIN, get 403** on dead-stock and LLM-alert routes.
+- `POST /api/forecasts/generate` never worked. A string `productId` doesn't match ObjectIds inside an aggregation, and a text note was written into a numeric field (CastError).
+- The forecast "confidence interval" got **narrower** as confidence went up. Accuracy was MAPE on a single point, always computed with SMA. WMA gave the oldest week the largest weight.
+- One test hung forever because supertest requests are lazy, and `npm test` was just `echo`, so CI ran no tests.
 
-- **Dashboard Overview**
-  *(e.g., `![Dashboard Overview](path/to/image.png)`)*
-- **Product Management**
-- **Supplier Metrics**
-- **Order Processing Workflow**
+## Run locally
+```powershell
+# 1. backend (needs MongoDB; copy backend/.env.example to backend/.env)
+cd backend; npm install; node fix-passwords.js; npm run dev
+# 2. ML service (optional): see ml/README.md
+cd ml; python -m venv .venv; .venv\Scripts\pip install -r requirements.txt; .venv\Scripts\python -m inventory_ml.train; .venv\Scripts\uvicorn inventory_ml.api:app --port 8000
+# 3. frontend
+cd frontend; npm install; npm run dev
+```
+Set `ML_SERVICE_URL=http://localhost:8000` (and the same `ML_API_KEY` on both sides) to enable ML. The seed script creates demo users with **publicly known passwords**, so change them before sharing a deployment.
 
----
+## Tests
+| Part | Command | Count |
+|---|---|---|
+| Backend | `cd backend; npm test` | 62 (RBAC, forecasting math, ML integration via stub server, PII redaction, replenishment agent) |
+| ML | `cd ml; python -m pytest` | 24 (metrics, no-look-ahead, schema, drift, API with a real trained model) |
+| Frontend | `npm run build` in CI, plus a bundle check | — |
 
-## 🛠️ Technology Stack
+## Docs
+[DEPLOY.md](DEPLOY.md) · [PLAN.md](PLAN.md) · [docs/MODEL_CARD.md](docs/MODEL_CARD.md) · [docs/PRIVACY_AND_RESPONSIBLE_AI.md](docs/PRIVACY_AND_RESPONSIBLE_AI.md) · [ml/README.md](ml/README.md). The `data/` folder holds older guides that may be out of date.
 
-**Frontend:**
-- React 18 + Vite
-- React Router DOM for routing
-- Chart.js for data visualization
-- Socket.io-client for real-time updates
-- Lucide React for crisp, scalable iconography
-- Context API for state management
-
-**Backend:**
-- Node.js + Express
-- MongoDB + Mongoose (Data modeling)
-- JWT (JSON Web Tokens) & bcryptjs for authentication/authorization
-- Socket.io for real-time event broadcasting
-
----
-
-## 📦 Getting Started
-
-### Prerequisites
-- Node.js (v16+ recommended)
-- MongoDB running locally or a MongoDB URI (e.g., MongoDB Atlas)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/VedantSinngh/inventory-management.git
-   cd inventory-management-system
-   ```
-
-2. **Backend Setup**
-   ```bash
-   cd backend
-   npm install
-   ```
-   Create a `.env` file in the `backend` directory based on `.env.example`:
-   ```env
-   PORT=5000
-   MONGO_URI=mongodb://localhost:27017/inventorySystem
-   JWT_SECRET=your_super_secret_key
-   ```
-   *(Optional)* Run the seed script to populate mock data and properly hashed users:
-   ```bash
-   node fix-passwords.js
-   ```
-   Start the backend server:
-   ```bash
-   npm run dev
-   ```
-
-3. **Frontend Setup**
-   ```bash
-   cd ../frontend
-   npm install
-   ```
-   Start the development server:
-   ```bash
-   npm run dev
-   ```
-
-### Default Login Credentials (if seeded via `fix-passwords.js`)
-- **Admin**: `admin@inventory.com` / `admin@123`
-- **Manager**: `manager@inventory.com` / `manager@123`
-- **Staff**: `staff1@inventory.com` / `staff@123`
-
----
-
-## 🔒 Security & Roles
-The application strictly segregates data modification rights:
-- **Staff** can view active inventory, basic supplier info, and process basic order states.
-- **Managers** can authorize orders, register facilities, run predictive forecasting, and recalculate supplier metrics.
-- **Admins** have unrestricted access, including user management and automated batch-order execution.
-
----
-
-## 📝 License
-This project is open-source and available under the [MIT License](LICENSE).
+Roles: **STAFF** handle day-to-day stock and orders; **MANAGER** approves orders and replenishment plans and runs forecasts; **ADMIN** has full access, including users and drift checks.

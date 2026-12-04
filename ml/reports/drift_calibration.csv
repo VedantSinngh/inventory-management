@@ -1,0 +1,126 @@
+seed,scenario,status,psi_flag,level_flag,perf_flag
+0,stable,OK,False,False,False
+0,level ×0.5,DRIFT,True,True,True
+0,level ×2,DRIFT,True,True,False
+0,level ×3,DRIFT,True,True,False
+0,became intermittent,DRIFT,True,False,True
+1,stable,OK,False,False,False
+1,level ×0.5,DRIFT,True,True,True
+1,level ×2,DRIFT,True,True,False
+1,level ×3,DRIFT,True,True,True
+1,became intermittent,DRIFT,True,True,True
+2,stable,OK,False,False,False
+2,level ×0.5,DRIFT,True,False,True
+2,level ×2,DRIFT,True,True,False
+2,level ×3,DRIFT,True,True,False
+2,became intermittent,DRIFT,True,False,True
+3,stable,WARN,False,False,False
+3,level ×0.5,DRIFT,True,False,True
+3,level ×2,DRIFT,True,True,False
+3,level ×3,DRIFT,True,True,False
+3,became intermittent,DRIFT,True,False,True
+4,stable,WARN,False,False,False
+4,level ×0.5,DRIFT,True,True,True
+4,level ×2,DRIFT,True,True,False
+4,level ×3,DRIFT,True,True,True
+4,became intermittent,DRIFT,True,False,True
+5,stable,WARN,False,False,False
+5,level ×0.5,DRIFT,True,False,True
+5,level ×2,DRIFT,True,True,True
+5,level ×3,DRIFT,True,True,True
+5,became intermittent,DRIFT,True,False,True
+6,stable,WARN,False,False,False
+6,level ×0.5,DRIFT,True,False,False
+6,level ×2,DRIFT,True,True,False
+6,level ×3,DRIFT,True,True,False
+6,became intermittent,DRIFT,True,False,True
+7,stable,WARN,False,False,False
+7,level ×0.5,DRIFT,True,True,True
+7,level ×2,DRIFT,True,True,False
+7,level ×3,DRIFT,True,True,False
+7,became intermittent,DRIFT,True,False,True
+8,stable,WARN,False,False,False
+8,level ×0.5,DRIFT,True,True,True
+8,level ×2,DRIFT,True,True,False
+8,level ×3,DRIFT,True,True,True
+8,became intermittent,DRIFT,True,False,True
+9,stable,WARN,False,False,False
+9,level ×0.5,DRIFT,True,False,True
+9,level ×2,DRIFT,True,True,True
+9,level ×3,DRIFT,True,True,True
+9,became intermittent,DRIFT,True,False,True
+10,stable,OK,False,False,False
+10,level ×0.5,DRIFT,True,True,True
+10,level ×2,DRIFT,True,True,False
+10,level ×3,DRIFT,True,True,False
+10,became intermittent,DRIFT,True,False,True
+11,stable,OK,False,False,False
+11,level ×0.5,DRIFT,True,True,False
+11,level ×2,DRIFT,True,True,False
+11,level ×3,DRIFT,True,True,False
+11,became intermittent,DRIFT,True,False,True
+12,stable,WARN,False,False,False
+12,level ×0.5,DRIFT,True,False,True
+12,level ×2,DRIFT,True,True,False
+12,level ×3,DRIFT,True,True,False
+12,became intermittent,DRIFT,True,False,True
+13,stable,WARN,False,False,False
+13,level ×0.5,DRIFT,True,True,False
+13,level ×2,DRIFT,True,True,False
+13,level ×3,DRIFT,True,True,True
+13,became intermittent,DRIFT,True,False,True
+14,stable,WARN,False,False,False
+14,level ×0.5,DRIFT,True,True,False
+14,level ×2,DRIFT,True,True,False
+14,level ×3,DRIFT,True,True,True
+14,became intermittent,DRIFT,True,False,True
+15,stable,OK,False,False,False
+15,level ×0.5,DRIFT,True,True,True
+15,level ×2,DRIFT,True,True,False
+15,level ×3,DRIFT,True,True,True
+15,became intermittent,DRIFT,True,False,True
+16,stable,WARN,False,False,False
+16,level ×0.5,DRIFT,True,False,True
+16,level ×2,DRIFT,True,True,False
+16,level ×3,DRIFT,True,True,True
+16,became intermittent,DRIFT,True,False,True
+17,stable,WARN,False,False,False
+17,level ×0.5,DRIFT,True,True,False
+17,level ×2,DRIFT,True,True,False
+17,level ×3,DRIFT,True,True,False
+17,became intermittent,DRIFT,True,False,True
+18,stable,WARN,False,False,False
+18,level ×0.5,DRIFT,True,False,True
+18,level ×2,DRIFT,True,True,False
+18,level ×3,DRIFT,True,True,False
+18,became intermittent,DRIFT,True,False,True
+19,stable,WARN,False,False,False
+19,level ×0.5,DRIFT,True,True,False
+19,level ×2,DRIFT,True,True,False
+19,level ×3,DRIFT,True,True,True
+19,became intermittent,DRIFT,True,True,True
+20,stable,WARN,False,False,False
+20,level ×0.5,DRIFT,True,True,True
+20,level ×2,DRIFT,True,True,False
+20,level ×3,DRIFT,True,True,False
+20,became intermittent,DRIFT,True,True,True
+21,stable,OK,False,False,False
+21,level ×0.5,DRIFT,True,True,True
+21,level ×2,DRIFT,True,True,True
+21,level ×3,DRIFT,True,True,True
+21,became intermittent,DRIFT,True,False,True
+22,stable,WARN,False,False,False
+22,level ×0.5,DRIFT,True,True,True
+22,level ×2,DRIFT,True,True,False
+22,level ×3,DRIFT,True,True,False
+22,became intermittent,DRIFT,True,False,True
+23,stable,WARN,False,False,False
+23,level ×0.5,DRIFT,True,True,True
+23,level ×2,DRIFT,True,True,True
+23,level ×3,DRIFT,True,True,True
+23,became intermittent,DRIFT,True,True,True
+24,stable,WARN,False,False,False
+24,level ×0.5,DRIFT,True,True,False
+24,level ×2,DRIFT,True,True,False
+24,level ×3,DRIFT,True,True,False
+24,became intermittent,DRIFT,True,True,True
