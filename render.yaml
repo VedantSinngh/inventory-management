@@ -1,0 +1,58 @@
+# Render Blueprint: backend API (Node/Express + Socket.io).
+# The React frontend is deployed separately on Vercel (see DEPLOY.md).
+# Values marked `sync: false` are prompted for in the Render dashboard; never commit them.
+services:
+  - type: web
+    name: inventory-backend
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 30d
+      # Comma-separated exact origins of the Vercel frontend
+      - key: CORS_ORIGIN
+        sync: false
+      # Optional: regex for Vercel preview URLs, e.g. ^https://inventory-[a-z0-9-]+\.vercel\.app$
+      - key: CORS_ORIGIN_REGEX
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: LOG_LEVEL
+        value: info
+      - key: MAPS_PROVIDER
+        value: osm
+      - key: LLM_PROVIDER
+        value: groq
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_API_KEY
+        sync: false
+      - key: REPLENISHMENT_MAX_PRODUCTS
+        value: "10"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: TOMTOM_API_KEY
+        sync: false
