@@ -1,0 +1,13 @@
+# Runtime dependencies for the ML service (installed on Render).
+# Pinned to the exact versions the tests and backtest were run with (Python 3.14.0).
+numpy==2.5.5
+pandas==3.1.2
+scikit-learn==1.9.1
+scipy==1.18.1
+joblib==1.6.0
+fastapi==0.165.1
+pydantic==2.14.4
+starlette==1.10.0
+uvicorn==0.55.0
+# fastapi 0.165 calls an opentelemetry API whose signature changed in 1.46 (TypeError at request time)
+opentelemetry-api==1.45.3
