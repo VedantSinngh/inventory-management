@@ -10,7 +10,7 @@ const forecastSchema = new mongoose.Schema({
   },
   method: {
     type: String,
-    enum: ['SIMPLE_MOVING_AVERAGE', 'WEIGHTED_MOVING_AVERAGE', 'EXPONENTIAL_SMOOTHING', 'LINEAR_REGRESSION', 'SEASONAL_ARIMA'],
+    enum: ['SIMPLE_MOVING_AVERAGE', 'WEIGHTED_MOVING_AVERAGE', 'EXPONENTIAL_SMOOTHING', 'LINEAR_REGRESSION', 'SEASONAL_ARIMA', 'ML_GRADIENT_BOOSTING'],
     default: 'SIMPLE_MOVING_AVERAGE'
   },
   historicalData: {
@@ -30,9 +30,24 @@ const forecastSchema = new mongoose.Schema({
     confidenceInterval: {
       lower: Number,
       upper: Number,
-      confidence: { type: Number, min: 0, max: 1, default: 0.95 }
+      confidence: { type: Number, min: 0, max: 1, default: 0.8 },
+      sigma: Number // residual std used for the interval
     },
-    accuracy: Number, // MAPE (Mean Absolute Percentage Error)
+    accuracy: Number, // MAPE % over non-zero actuals (kept for backward compatibility)
+    // Rolling one-step backtest metrics of the method that produced this forecast
+    metrics: {
+      mae: Number,
+      wape: Number,
+      mape: Number,
+      residualStd: Number,
+      backtestPoints: Number
+    },
+    // Set when the forecast came from the Python ML service
+    model: {
+      name: String,
+      version: String,
+      horizon: [Number] // per-step predictions
+    },
     seasonalFactors: [Number] // For seasonal forecasting
   },
   factors: {
@@ -51,7 +66,8 @@ const forecastSchema = new mongoose.Schema({
     safetyStock: Number,
     reorderPoint: Number,
     reorderQuantity: Number,
-    suggestedPrice: Number
+    suggestedPrice: Number,
+    priceNote: String // qualitative pricing hint (was wrongly written into suggestedPrice)
   },
   status: {
     type: String,

@@ -8,7 +8,7 @@ const router = express.Router();
 // Generate forecast for a product
 router.post('/generate', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {
-    const { productId, method, period, historicalPeriodMonths, forecastPeriodMonths } = req.body;
+    const { productId, method, period, historicalPeriodMonths, forecastPeriodMonths, confidence } = req.body;
 
     if (!productId) {
       return res.status(400).json({ message: 'Product ID is required' });
@@ -18,12 +18,13 @@ router.post('/generate', protect, authorize('ADMIN', 'MANAGER'), async (req, res
       method: method || 'SIMPLE_MOVING_AVERAGE',
       period: period || 'MONTHLY',
       historicalPeriodMonths: historicalPeriodMonths || 12,
-      forecastPeriodMonths: forecastPeriodMonths || 6
+      forecastPeriodMonths: forecastPeriodMonths || 6,
+      confidence: confidence ? Number(confidence) : 0.8
     });
 
     res.json(forecast);
   } catch (error) {
-    res.status(500).json({ message: 'Error generating forecast', error: error.message });
+    res.status(error.status || 500).json({ message: 'Error generating forecast', error: error.message });
   }
 });
 
@@ -98,7 +99,7 @@ router.get('/:id/accuracy', protect, authorize('ADMIN', 'MANAGER'), async (req, 
     }
 
     // Calculate actual vs predicted accuracy
-    const accuracy = await ForecastingService.calculateAccuracy(forecast.historicalData.salesData);
+    const accuracy = await ForecastingService.calculateAccuracy(forecast.historicalData.salesData, forecast.method);
 
     res.json({
       forecastId: forecast._id,

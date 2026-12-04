@@ -1,6 +1,12 @@
+import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Forecast from '../models/Forecast.js';
 import Product from '../models/Product.js';
+
+// Two-sided standard-normal quantiles for the supported confidence levels
+const Z_SCORES = { 0.8: 1.2816, 0.9: 1.6449, 0.95: 1.96, 0.99: 2.5758 };
+
+export const STATISTICAL_METHODS = ['SIMPLE_MOVING_AVERAGE', 'WEIGHTED_MOVING_AVERAGE', 'EXPONENTIAL_SMOOTHING'];
 
 class ForecastingService {
   /**
@@ -11,36 +17,35 @@ class ForecastingService {
       method = 'SIMPLE_MOVING_AVERAGE',
       period = 'MONTHLY',
       historicalPeriodMonths = 12,
-      forecastPeriodMonths = 6
+      forecastPeriodMonths = 6,
+      confidence = 0.8
     } = options;
+
+    // Aggregation pipelines do NOT cast types: a string productId never matches the
+    // ObjectId stored in items.product, which made every API forecast report
+    // "insufficient history". Cast (and validate) up front.
+    if (!mongoose.isValidObjectId(productId)) {
+      const err = new Error('Invalid productId');
+      err.status = 400;
+      throw err;
+    }
+    const productObjectId = new mongoose.Types.ObjectId(String(productId));
 
     try {
       // Get historical sales data
-      const historicalData = await this.getHistoricalSalesData(productId, historicalPeriodMonths);
+      const historicalData = await this.getHistoricalSalesData(productObjectId, historicalPeriodMonths);
 
       if (historicalData.length < 3) {
-        throw new Error('Insufficient historical data for forecasting');
+        const err = new Error('Insufficient historical data for forecasting (need at least 3 periods)');
+        err.status = 422;
+        throw err;
       }
 
-      // Calculate forecast based on method
-      let forecast;
-      switch (method) {
-        case 'SIMPLE_MOVING_AVERAGE':
-          forecast = this.simpleMovingAverage(historicalData, forecastPeriodMonths);
-          break;
-        case 'WEIGHTED_MOVING_AVERAGE':
-          forecast = this.weightedMovingAverage(historicalData, forecastPeriodMonths);
-          break;
-        case 'EXPONENTIAL_SMOOTHING':
-          forecast = this.exponentialSmoothing(historicalData, forecastPeriodMonths);
-          break;
-        default:
-          forecast = this.simpleMovingAverage(historicalData, forecastPeriodMonths);
-      }
+      const forecast = this.predictWith(method, historicalData, forecastPeriodMonths);
 
-      // Calculate forecast accuracy and confidence
-      const accuracy = this.calculateAccuracy(historicalData);
-      const confidenceInterval = this.calculateConfidenceInterval(forecast.predictedDemand, accuracy);
+      // Accuracy from a rolling one-step backtest of the SAME method that produced the forecast
+      const accuracy = this.calculateAccuracy(historicalData, method);
+      const confidenceInterval = this.calculateConfidenceInterval(forecast.predictedDemand, accuracy, confidence);
 
       // Analyze trends and seasonality
       const trend = this.calculateTrend(historicalData);
@@ -51,7 +56,7 @@ class ForecastingService {
 
       // Save forecast
       const forecastDoc = new Forecast({
-        product: productId,
+        product: productObjectId,
         forecastDate: new Date(),
         period,
         method,
@@ -60,15 +65,21 @@ class ForecastingService {
           periodEnd: new Date(),
           salesData: historicalData,
           averageDemand: historicalData.reduce((sum, d) => sum + d.quantity, 0) / historicalData.length,
-          demandVariance: this.calculateVariance(historicalData.map(d => d.quantity))
+          demandVariance: this.calculateVariance(historicalData.map(d => d.quantity)),
+          trend
         },
         forecast: {
           predictedDemand: forecast.predictedDemand,
           confidenceInterval,
-          accuracy: accuracy.mape
-        },
-        factors: {
-          seasonalFactors
+          accuracy: accuracy.mape ?? undefined,
+          seasonalFactors,
+          metrics: {
+            mae: accuracy.mae,
+            wape: accuracy.wape,
+            mape: accuracy.mape,
+            residualStd: accuracy.residualStd,
+            backtestPoints: accuracy.n
+          }
         },
         recommendations
       });
@@ -156,7 +167,9 @@ class ForecastingService {
    */
   weightedMovingAverage(historicalData, periods) {
     const values = historicalData.map(d => d.quantity);
-    const weights = [0.5, 0.3, 0.2]; // More recent data has higher weight
+    // Ordered oldest -> newest so the most recent period gets the largest weight.
+    // (Was [0.5, 0.3, 0.2], which gave the OLDEST period 0.5 despite the intent.)
+    const weights = [0.2, 0.3, 0.5];
     const windowSize = Math.min(weights.length, values.length);
     const recentValues = values.slice(-windowSize);
 
@@ -198,47 +211,97 @@ class ForecastingService {
   }
 
   /**
-   * Calculate forecast accuracy using MAPE (Mean Absolute Percentage Error)
+   * Dispatch to a statistical method. Unknown methods fall back to SMA.
    */
-  calculateAccuracy(historicalData) {
-    if (historicalData.length < 4) {
-      return { mape: 0, accuracy: 'LOW' };
+  predictWith(method, historicalData, periods = 1) {
+    switch (method) {
+      case 'WEIGHTED_MOVING_AVERAGE':
+        return this.weightedMovingAverage(historicalData, periods);
+      case 'EXPONENTIAL_SMOOTHING':
+        return this.exponentialSmoothing(historicalData, periods);
+      case 'SIMPLE_MOVING_AVERAGE':
+      default:
+        return this.simpleMovingAverage(historicalData, periods);
     }
-
-    // Use holdout validation: predict last period using previous periods
-    const trainingData = historicalData.slice(0, -1);
-    const actualLastPeriod = historicalData[historicalData.length - 1].quantity;
-
-    const forecast = this.simpleMovingAverage(trainingData, 1);
-    const predictedLastPeriod = forecast.predictedDemand;
-
-    const absoluteError = Math.abs(actualLastPeriod - predictedLastPeriod);
-    const mape = actualLastPeriod > 0 ? (absoluteError / actualLastPeriod) * 100 : 0;
-
-    let accuracy = 'HIGH';
-    if (mape > 20) accuracy = 'MEDIUM';
-    if (mape > 50) accuracy = 'LOW';
-
-    return { mape, accuracy };
   }
 
   /**
-   * Calculate confidence interval
+   * Rolling-origin (walk-forward) one-step backtest of `method`.
+   *
+   * For every origin i >= minTrain, fit on data[0..i) and predict data[i].
+   * Previously this scored a single held-out point and always used SMA, even
+   * when the forecast came from WMA/ES; MAPE also silently returned 0 when the
+   * actual was 0.
+   *
+   * Returns:
+   *   mae          mean absolute error (units)
+   *   wape         sum|e| / sum(actual): robust to zero-demand periods (null if all actuals are 0)
+   *   mape         mean |e|/actual over NON-zero actuals, in % (null if none)
+   *   residualStd  RMS of one-step residuals, used for the prediction interval
+   *   n            number of backtest points
+   *   accuracy     HIGH / MEDIUM / LOW label derived from WAPE
    */
-  calculateConfidenceInterval(predictedDemand, accuracy) {
-    const confidenceLevels = {
-      'HIGH': 0.95,
-      'MEDIUM': 0.80,
-      'LOW': 0.60
-    };
+  calculateAccuracy(historicalData, method = 'SIMPLE_MOVING_AVERAGE', minTrain = 3) {
+    const values = historicalData.map(d => d.quantity);
+    const errors = [];
+    const actuals = [];
 
-    const confidence = confidenceLevels[accuracy.accuracy] || 0.80;
-    const margin = predictedDemand * (accuracy.mape / 100) * (1 - confidence);
+    for (let i = minTrain; i < values.length; i++) {
+      const pred = this.predictWith(method, historicalData.slice(0, i), 1).predictedDemand;
+      errors.push(values[i] - pred);
+      actuals.push(values[i]);
+    }
 
+    const n = errors.length;
+    if (n === 0) {
+      return { n: 0, mae: null, wape: null, mape: null, residualStd: null, accuracy: 'LOW' };
+    }
+
+    const absErrors = errors.map(Math.abs);
+    const sumAbs = absErrors.reduce((s, v) => s + v, 0);
+    const sumActual = actuals.reduce((s, v) => s + v, 0);
+    const nonZero = actuals.map((a, i) => [a, absErrors[i]]).filter(([a]) => a > 0);
+
+    const mae = sumAbs / n;
+    const wape = sumActual > 0 ? sumAbs / sumActual : null;
+    const mape = nonZero.length > 0
+      ? (nonZero.reduce((s, [a, e]) => s + e / a, 0) / nonZero.length) * 100
+      : null;
+    const residualStd = Math.sqrt(errors.reduce((s, e) => s + e * e, 0) / n);
+
+    let accuracy = 'LOW';
+    if (wape !== null && wape <= 0.2) accuracy = 'HIGH';
+    else if (wape !== null && wape <= 0.5) accuracy = 'MEDIUM';
+
+    return { n, mae, wape, mape, residualStd, accuracy };
+  }
+
+  /**
+   * Prediction interval: pred ± z(confidence) · σ, with σ = RMS of the one-step
+   * backtest residuals (normal approximation).
+   *
+   * The old formula was pred·MAPE·(1 − confidence), which made the band NARROWER as
+   * confidence went UP (95% was tighter than 60%) and collapsed to zero width when
+   * MAPE was 0. Here a higher confidence always gives a wider band.
+   * Caveat: σ comes from 1-step-ahead errors, so multi-period horizons are understated.
+   */
+  calculateConfidenceInterval(predictedDemand, accuracy, confidence = 0.8) {
+    const z = Z_SCORES[confidence];
+    if (z === undefined) {
+      throw new Error(`Unsupported confidence level ${confidence}; use one of ${Object.keys(Z_SCORES).join(', ')}`);
+    }
+
+    if (accuracy?.residualStd === null || accuracy?.residualStd === undefined) {
+      // Not enough history to estimate uncertainty: be explicit rather than invent a band
+      return { lower: null, upper: null, confidence, sigma: null };
+    }
+
+    const margin = z * accuracy.residualStd;
     return {
       lower: Math.max(0, Math.round(predictedDemand - margin)),
       upper: Math.round(predictedDemand + margin),
-      confidence
+      confidence,
+      sigma: accuracy.residualStd
     };
   }
 
@@ -306,9 +369,9 @@ class ForecastingService {
     // Price recommendations based on demand
     const trend = this.calculateTrend(historicalData);
     if (trend > 0) {
-      recommendations[0].suggestedPrice = 'Consider price increase due to rising demand';
+      recommendations[0].priceNote = 'Consider price increase due to rising demand';
     } else if (trend < 0) {
-      recommendations[0].suggestedPrice = 'Consider price decrease or promotions to boost demand';
+      recommendations[0].priceNote = 'Consider price decrease or promotions to boost demand';
     }
 
     return recommendations[0];
