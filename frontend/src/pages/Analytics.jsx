@@ -6,6 +6,7 @@ import StockHealthChart from '../components/StockHealthChart';
 import StockDistributionChart from '../components/StockDistributionChart';
 import SalesVsPurchasesChart from '../components/SalesVsPurchasesChart';
 import InventoryTrendChart from '../components/InventoryTrendChart';
+import ModelHealthCard from '../components/ModelHealthCard';
 
 const Analytics = () => {
   const { api, products } = useContext(InventoryContext);
@@ -110,6 +111,9 @@ const Analytics = () => {
         <div style={{ textAlign: 'center', padding: '64px 0', color: 'var(--color-muted)' }}>Loading analytics…</div>
       ) : (
         <>
+          {/* ML model health + drift monitor (ADMIN/MANAGER only) */}
+          <ModelHealthCard />
+
           {/* Charts: Primary Grid */}
           <div>
             <div style={{ fontSize: '11px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.96px', color: 'var(--color-muted)', marginBottom: '20px' }}>
