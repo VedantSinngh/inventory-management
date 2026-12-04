@@ -4,6 +4,7 @@ import Supplier from '../models/Supplier.js';
 import ReplenishmentPlan from '../models/ReplenishmentPlan.js';
 import { replenishmentTools, toolDefinitions, executeTool, computeMaxQuantity } from './replenishmentTools.js';
 import logger from './logger.js';
+import { redactPII } from './piiRedaction.js';
 
 const MAX_ITERATIONS = 4;
 const CALL_TIMEOUT_MS = 30000;
@@ -305,10 +306,17 @@ Rules:
 
           const rawResult = await toolExecutor(toolName, args);
 
+          // Defense in depth: strip personal data before it reaches the third-party LLM
+          const redactionStats = { keys: 0, strings: 0 };
+          const safeResult = redactPII(rawResult, redactionStats);
+          if (redactionStats.keys || redactionStats.strings) {
+            logger.warn('PII redacted from tool output before LLM call', { tool: toolName, ...redactionStats });
+          }
+
           messages.push({
             role: 'tool',
             tool_call_id: call.id,
-            content: `<tool_data tool="${toolName}">\n${JSON.stringify(rawResult)}\n</tool_data>`
+            content: `<tool_data tool="${toolName}">\n${JSON.stringify(safeResult)}\n</tool_data>`
           });
         }
       } else {
