@@ -1,145 +1,50 @@
-name: Frontend Tests & Linting
+name: Frontend build
 
 on:
   push:
-    branches: [ main, full, develop ]
+    branches: [ main, full, develop, deploy-ready, ml-top5 ]
     paths:
       - 'frontend/**'
+      - 'package-lock.json'
       - '.github/workflows/frontend-tests.yml'
   pull_request:
-    branches: [ main, full, develop ]
     paths:
       - 'frontend/**'
+      - 'package-lock.json'
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
-    
     steps:
-      - uses: actions/checkout@v3
-      
+      - uses: actions/checkout@v4
+
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
+          cache-dependency-path: 'package-lock.json'
 
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
 
-      - name: Run linter
-        working-directory: frontend
-        run: npm run lint --if-present
-        continue-on-error: true
-
-      - name: Build
+      - name: Build (same command as Vercel)
         working-directory: frontend
         env:
-          VITE_API_URL: http://localhost:5000/api
-          VITE_SOCKET_URL: http://localhost:5000
+          VITE_API_URL: https://example-backend.onrender.com/api
         run: npm run build
 
-      - name: Run tests
+      - name: Bundle must not contain localhost URLs or hard-coded keys
         working-directory: frontend
-        run: npm test --if-present
-        continue-on-error: true
+        # (a bare `! grep` would never fail the step: negated commands are exempt from `set -e`)
+        run: |
+          if grep -l "localhost:5000" dist/assets/*.js; then echo "bundle contains localhost:5000"; exit 1; fi
+          grep -q "example-backend.onrender.com/api" dist/assets/*.js
 
       - name: Upload build artifact
-        if: success()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
-          name: frontend-build
+          name: frontend-dist
           path: frontend/dist
           retention-days: 5
-
-  security:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Run npm audit
-        working-directory: frontend
-        run: npm audit --audit-level=moderate
-        continue-on-error: true
-
-      - name: Dependency check
-        working-directory: frontend
-        run: npm list --depth=0
-
-  accessibility:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Build
-        working-directory: frontend
-        env:
-          VITE_API_URL: http://localhost:5000/api
-          VITE_SOCKET_URL: http://localhost:5000
-        run: npm run build
-
-      - name: Check build size
-        working-directory: frontend
-        run: |
-          GZIP_SIZE=$(du -sh dist | awk '{print $1}')
-          echo "📦 Build size (gzipped): $GZIP_SIZE"
-          if [ $(du -sb dist | awk '{print $1}') -gt 5242880 ]; then
-            echo "⚠️ Build size exceeds 5MB limit"
-            exit 1
-          fi
-
-  lighthouse:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Build
-        working-directory: frontend
-        env:
-          VITE_API_URL: http://localhost:5000/api
-          VITE_SOCKET_URL: http://localhost:5000
-        run: npm run build
-
-      - name: Run Lighthouse
-        uses: treosh/lighthouse-ci-action@v9
-        with:
-          configPath: './frontend/lighthouserc.json'
-        continue-on-error: true

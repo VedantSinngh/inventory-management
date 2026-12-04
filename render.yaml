@@ -1,4 +1,4 @@
-# Render Blueprint: backend API (Node/Express + Socket.io).
+# Render Blueprint: backend API (Node/Express + Socket.io) and the Python ML service.
 # The React frontend is deployed separately on Vercel (see DEPLOY.md).
 # Values marked `sync: false` are prompted for in the Render dashboard; never commit them.
 services:
@@ -56,3 +56,37 @@ services:
         sync: false
       - key: TOMTOM_API_KEY
         sync: false
+      # Python ML service (public URL, e.g. https://inventory-ml.onrender.com). Leave empty to
+      # run without ML: forecasts then use the statistical methods and drift checks are off.
+      # (Free-tier services cannot receive private-network traffic, so the public URL is used.)
+      - key: ML_SERVICE_URL
+        sync: false
+      - key: ML_API_KEY
+        fromService:
+          type: web
+          name: inventory-ml
+          envVarKey: ML_API_KEY
+      - key: DRIFT_CRON
+        value: "0 3 * * *"
+
+  # Demand-forecasting + drift-monitoring service (FastAPI + scikit-learn).
+  # The model is trained during the build, so no binary artifact is committed to git
+  # and the artifact always matches the installed library versions.
+  - type: web
+    name: inventory-ml
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: ml
+    buildCommand: pip install -r requirements.txt && python -m inventory_ml.train --data synthetic --out artifacts/model.joblib
+    startCommand: uvicorn inventory_ml.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.0
+      - key: ML_API_KEY
+        generateValue: true
+      - key: MODEL_PATH
+        value: artifacts/model.joblib
+      - key: LOG_LEVEL
+        value: INFO

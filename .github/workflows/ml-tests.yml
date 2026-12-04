@@ -1,0 +1,46 @@
+name: ML service tests
+
+on:
+  push:
+    branches: [ main, full, develop, deploy-ready, ml-top5 ]
+    paths:
+      - 'ml/**'
+      - '.github/workflows/ml-tests.yml'
+  pull_request:
+    paths:
+      - 'ml/**'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: 'ml/.python-version'
+          cache: 'pip'
+          cache-dependency-path: 'ml/requirements*.txt'
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      # Metrics, features (incl. a no-look-ahead test), schema validation, backtest,
+      # drift detection, and the FastAPI endpoints with a real small trained model.
+      - name: pytest
+        run: python -m pytest
+
+      - name: Train the production artifact (same command as the Render build)
+        run: python -m inventory_ml.train --data synthetic --out artifacts/model.joblib
+
+      - name: Smoke-test the API with the trained artifact
+        env:
+          ML_API_KEY: ci-key
+        run: |
+          uvicorn inventory_ml.api:app --port 8000 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf -H "X-API-Key: ci-key" localhost:8000/v1/model-info | python -m json.tool | head -20
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/model-info)" = "401"

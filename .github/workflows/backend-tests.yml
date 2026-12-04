@@ -1,108 +1,66 @@
-name: Backend Tests & Linting
+name: Backend tests
 
 on:
   push:
-    branches: [ main, full, develop ]
+    branches: [ main, full, develop, deploy-ready, ml-top5 ]
     paths:
       - 'backend/**'
+      - 'package-lock.json'
       - '.github/workflows/backend-tests.yml'
   pull_request:
-    branches: [ main, full, develop ]
     paths:
       - 'backend/**'
+      - 'package-lock.json'
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    
-    services:
-      mongodb:
-        image: mongo:6.0
-        options: >-
-          --health-cmd mongosh
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 27017:27017
-
     steps:
-      - uses: actions/checkout@v3
-      
+      - uses: actions/checkout@v4
+
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           cache: 'npm'
-          cache-dependency-path: 'backend/package-lock.json'
+          # npm workspaces: the lockfile lives at the repo root
+          cache-dependency-path: 'package-lock.json'
 
       - name: Install dependencies
         working-directory: backend
         run: npm ci
 
-      - name: Run linter
-        working-directory: backend
-        run: npm run lint --if-present
-        continue-on-error: true
-
+      # Unit + API tests (node:test, supertest, mongodb-memory-server; no external DB needed).
+      # Covers RBAC, forecasting math, ML-service integration (stub server), replenishment agent.
       - name: Run tests
         working-directory: backend
         env:
           NODE_ENV: test
-          MONGO_URI: mongodb://localhost:27017/inventory-test
-          JWT_SECRET: test-secret-key-minimum-32-characters-long-12345
-          SENDGRID_API_KEY: test-key
-        run: npm test --if-present
+          JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
+        run: npm test
 
-      - name: Upload coverage reports
-        if: always()
-        uses: codecov/codecov-action@v3
-        with:
-          files: ./backend/coverage/coverage-final.json
-          flags: backend
-          name: backend-coverage
-          fail_ci_if_error: false
-
-  security:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Run npm audit
-        working-directory: backend
-        run: npm audit --audit-level=moderate
-        continue-on-error: true
-
-      - name: Dependency check
-        working-directory: backend
-        run: npm list --depth=0
-
-  code-quality:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: 'backend/package-lock.json'
-
-      - name: Install dependencies
-        working-directory: backend
-        run: npm ci
-
-      - name: Check environment validation
+      - name: Production boot check (env validation fails fast)
         working-directory: backend
         env:
-          NODE_ENV: test
-          MONGO_URI: mongodb://localhost:27017/inventory-test
-          JWT_SECRET: test-secret-key-minimum-32-characters-long-12345
-        run: node --input-type=module -e "import './middleware/validateEnv.js'; console.log('✅ Environment validation passed')"
+          NODE_ENV: production
+          MONGO_URI: mongodb://localhost:27017/never-used
+          JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
+        # Without CORS_ORIGIN the server must refuse to start with a readable message
+        run: |
+          set +e
+          out=$(timeout 20 node server.js 2>&1); code=$?
+          echo "$out" | head -20
+          echo "$out" | grep -q "ENVIRONMENT VALIDATION FAILED" && [ $code -ne 0 ]
 
-      - name: Validate package.json
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Report-only for now: 19 known findings are tracked in PLAN.md (item 6c)
+      - name: npm audit (critical)
         working-directory: backend
-        run: node --input-type=module -e "import fs from 'fs'; const pkg = JSON.parse(fs.readFileSync('./package.json')); console.log('✅ Valid package.json')"
+        run: npm audit --omit=dev --audit-level=critical
+        continue-on-error: true
