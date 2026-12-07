@@ -29,6 +29,28 @@ router.post('/generate', protect, authorize('ADMIN', 'MANAGER'), async (req, res
   }
 });
 
+// List: the LATEST forecast of each product (Analytics overview).
+// The frontend called GET /api/forecasts but no such route existed (404).
+router.get('/', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const latestIds = await Forecast.aggregate([
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: '$product', id: { $first: '$_id' }, createdAt: { $first: '$createdAt' } } },
+      { $sort: { createdAt: -1 } },
+      { $limit: limit }
+    ]);
+    const forecasts = await Forecast.find({ _id: { $in: latestIds.map((d) => d.id) } })
+      .select('-historicalData.salesData')
+      .sort({ createdAt: -1 })
+      .populate('product', 'name sku')
+      .lean();
+    res.json({ data: forecasts });
+  } catch (error) {
+    res.status(500).json({ message: 'Error fetching forecasts', error: error.message });
+  }
+});
+
 // Get forecasts for a product
 router.get('/product/:productId', protect, authorize('ADMIN', 'MANAGER'), async (req, res) => {
   try {

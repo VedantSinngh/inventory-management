@@ -36,6 +36,7 @@ const SalesVsPurchasesChart = ({ orders }) => {
 
       // Calculate sales and purchases for the week
       const weekOrders = orders.filter(order => {
+        if (order.status === 'CANCELLED') return false;
         const orderDate = new Date(order.createdAt);
         return orderDate >= weekStart && orderDate < new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000);
       });

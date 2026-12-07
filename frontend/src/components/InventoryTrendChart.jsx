@@ -24,23 +24,41 @@ ChartJS.register(
 );
 
 const InventoryTrendChart = ({ products, orders }) => {
-  // Generate last 30 days trend data
+  /**
+   * Total units on hand at the end of each of the last 30 days, RECONSTRUCTED from
+   * real orders: walk back from today's stock and undo every order created after that
+   * day. In this app stock changes when an order is created (sales −, purchases +) and
+   * is reversed on cancellation, so cancelled orders are skipped. Purchase orders
+   * created by the replenishment agent don't move stock until received, so they are
+   * skipped too. Manual stock edits and cycle-count adjustments are not in the order log,
+   * so days before such an edit are off by its size: an approximation, not an audited ledger.
+   *
+   * (The previous version drew today's total plus Math.sin + Math.random noise.)
+   */
   const generateTrendData = () => {
-    const days = [];
+    const DAY = 24 * 60 * 60 * 1000;
+    const currentTotal = products.reduce((sum, p) => sum + (p.stock || 0), 0);
+    const productIds = new Set(products.map((p) => String(p._id)));
+    const movesStock = (o) =>
+      o.status !== 'CANCELLED' && !/replenishment order/i.test(o.notes || '');
+
+    // Signed stock change per order (+ purchase, − sale), restricted to listed products
+    const changes = (orders || []).filter(movesStock).map((o) => {
+      const qty = (o.items || [])
+        .filter((it) => productIds.has(String(it.product?._id || it.product)))
+        .reduce((s, it) => s + (it.quantity || 0), 0);
+      return { at: new Date(o.createdAt).getTime(), delta: o.type === 'PURCHASE' ? qty : o.type === 'SALES' ? -qty : 0 };
+    });
+
     const labels = [];
+    const days = [];
     const today = new Date();
-
     for (let i = 29; i >= 0; i--) {
-      const date = new Date(today);
-      date.setDate(date.getDate() - i);
-      labels.push(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
-      
-      // Calculate total stock value for that day (simulated)
-      const totalStock = products.reduce((sum, p) => sum + (p.stock || 0), 0);
-      const variance = Math.sin(i / 5) * 50 + (Math.random() - 0.5) * 30;
-      days.push(Math.max(0, totalStock + variance));
+      const dayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i, 23, 59, 59, 999).getTime();
+      labels.push(new Date(dayEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+      const changedSince = changes.filter((c) => c.at > dayEnd).reduce((s, c) => s + c.delta, 0);
+      days.push(Math.max(0, currentTotal - changedSince));
     }
-
     return { labels, data: days };
   };
 
@@ -109,6 +127,9 @@ const InventoryTrendChart = ({ products, orders }) => {
       <h3 style={{ fontSize: '18px', fontWeight: '600', marginBottom: '20px', textTransform: 'uppercase' }}>
         📈 Inventory Trend (30 Days)
       </h3>
+      <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '-12px 0 12px' }}>
+        Units on hand, reconstructed from orders (excludes manual adjustments)
+      </p>
       <Line data={chartData} options={options} />
     </div>
   );

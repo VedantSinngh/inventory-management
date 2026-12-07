@@ -29,26 +29,22 @@ const StockHealthChart = ({ products, warehouses }) => {
     const outOfStockCount = products.filter(p => p.stock === 0).length;
     const overStockCount = products.filter(p => p.stock > (p.lowStockThreshold || 10) * 3).length;
 
-    // Health scores (0-100)
-    const stockAvailability = totalProducts > 0 ? ((totalProducts - outOfStockCount) / totalProducts) * 100 : 0;
-    const stockBalance = totalProducts > 0 ? (1 - (lowStockCount / totalProducts) * 0.5) * 100 : 0;
-    const warehouseUtilization = warehouses.length > 0 ? 75 : 0; // Placeholder
-    const turnoverRate = 80; // Placeholder
-    const inventoryAccuracy = 95; // Placeholder
-
+    // Every axis is a share of SKUs (0-100) computed from real product fields.
+    // Previously three of five axes were hard-coded placeholders (75, 80, 95).
+    const share = (n) => (totalProducts > 0 ? Math.round((n / totalProducts) * 100) : 0);
     return [
-      Math.round(stockAvailability),
-      Math.round(stockBalance),
-      warehouseUtilization,
-      turnoverRate,
-      inventoryAccuracy
+      share(totalProducts - outOfStockCount),                                // in stock
+      share(totalProducts - lowStockCount),                                  // above low-stock threshold
+      share(totalProducts - overStockCount),                                 // not overstocked (≤ 3× threshold)
+      share(products.filter(p => p.supplier).length),                        // has a supplier (can be reordered)
+      share(products.filter(p => p.warehouse).length)                        // assigned to a warehouse
     ];
   };
 
   const metrics = calculateMetrics();
 
   const chartData = {
-    labels: ['Stock Availability', 'Stock Balance', 'Warehouse Util.', 'Turnover Rate', 'Inventory Accuracy'],
+    labels: ['In stock', 'Above low-stock', 'Not overstocked', 'Has supplier', 'Has warehouse'],
     datasets: [
       {
         label: 'Inventory Health Score',
@@ -109,7 +105,7 @@ const StockHealthChart = ({ products, warehouses }) => {
   return (
     <div className="card" style={{ height: '400px' }}>
       <h3 style={{ fontSize: '18px', fontWeight: '600', marginBottom: '20px', textTransform: 'uppercase' }}>
-        ⚙️ Inventory Health Score
+        ⚙️ Inventory Health (% of SKUs)
       </h3>
       <Radar data={chartData} options={options} />
     </div>

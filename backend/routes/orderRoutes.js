@@ -78,14 +78,23 @@ const validateOrderCreate = [
 // Get all orders - with pagination and filtering
 router.get('/', protect, authorize('ADMIN', 'MANAGER', 'STAFF'), async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    // Capped: an uncapped limit let one request load every order (and populate every product)
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
     const type = req.query.type; // Filter by SALES or PURCHASE
     const status = req.query.status; // Filter by status
 
     // Build filter
     const filter = {};
+    // Optional ?since=<ISO date>: only orders created on/after it (used by Analytics time windows)
+    if (req.query.since) {
+      const since = new Date(req.query.since);
+      if (Number.isNaN(since.getTime())) {
+        return res.status(400).json({ message: 'Invalid since date' });
+      }
+      filter.createdAt = { $gte: since };
+    }
     if (type && ['PURCHASE', 'SALES'].includes(type)) {
       filter.type = type;
     }

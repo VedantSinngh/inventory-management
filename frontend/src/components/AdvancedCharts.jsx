@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, ErrorBar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 const chartColors = ['#6366f1', '#22c55e', '#f59e0b', '#38bdf8', '#ef4444'];
 
@@ -157,29 +157,50 @@ const AlertSeverityChart = ({ alerts = [] }) => {
   );
 };
 
+/**
+ * Latest forecast per product (one bar per SKU) with its prediction interval.
+ * Previously each forecast document was plotted as "Month 1, Month 2, …" on one line,
+ * although the documents belonged to different products and periods.
+ */
 const ForecastChart = ({ forecasts = [] }) => {
-  const data = forecasts.slice(0, 10).map((f, idx) => ({
-    period: `Month ${idx + 1}`,
-    predicted: f.forecast?.predictedDemand || 0,
-    lower: f.forecast?.confidenceInterval?.lower || 0,
-    upper: f.forecast?.confidenceInterval?.upper || 0
-  }));
+  const data = forecasts.slice(0, 10).map((f) => {
+    const predicted = f.forecast?.predictedDemand ?? 0;
+    const lower = f.forecast?.confidenceInterval?.lower;
+    const upper = f.forecast?.confidenceInterval?.upper;
+    const hasInterval = lower !== null && lower !== undefined && upper !== null && upper !== undefined;
+    return {
+      sku: f.product?.sku || 'deleted product',
+      predicted,
+      // ErrorBar takes [distance below, distance above]
+      range: hasInterval ? [Math.max(0, predicted - lower), Math.max(0, upper - predicted)] : [0, 0],
+      period: (f.period || '').toLowerCase(),
+      method: f.method
+    };
+  });
 
   return (
     <div className="card">
-      <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '16px' }}>Demand Forecast</h3>
-      <ResponsiveContainer width="100%" height={260}>
-        <LineChart data={data}>
-          <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
-          <XAxis dataKey="period" stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
-          <YAxis stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
-          <Tooltip content={<CustomTooltip />} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          <Line type="monotone" dataKey="lower" stroke="#4a4a6a" strokeDasharray="5 5" name="Confidence Lower" dot={false} />
-          <Line type="monotone" dataKey="predicted" stroke="#6366f1" strokeWidth={2} name="Predicted" dot={{ r: 4 }} />
-          <Line type="monotone" dataKey="upper" stroke="#4a4a6a" strokeDasharray="5 5" name="Confidence Upper" dot={false} />
-        </LineChart>
-      </ResponsiveContainer>
+      <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '4px' }}>Latest demand forecast per product</h3>
+      <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginBottom: '12px' }}>
+        Next-period forecast with its prediction interval (whiskers). Generate forecasts in the Model health panel.
+      </p>
+      {data.length === 0 ? (
+        <div style={{ height: 230, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-secondary)', fontSize: '13px' }}>
+          No forecasts generated yet
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height={230}>
+          <BarChart data={data}>
+            <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
+            <XAxis dataKey="sku" stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+            <YAxis stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+            <Tooltip content={<CustomTooltip />} />
+            <Bar dataKey="predicted" fill="#6366f1" name="Predicted units">
+              <ErrorBar dataKey="range" width={6} strokeWidth={1.5} stroke="#4a4a6a" direction="y" />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      )}
     </div>
   );
 };

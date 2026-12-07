@@ -36,46 +36,71 @@ const Analytics = () => {
     } catch (e) { console.error(e); }
   };
 
-  const fetchAllData = async () => {
-    try {
-      setLoading(true);
-      const [shipmentsRes, batchesRes, alertsRes, forecastsRes, ordersRes, warehousesRes] = await Promise.all([
-        api.get('/shipments?limit=100'),
-        api.get('/batches?limit=100'),
-        api.get('/alerts?limit=100'),
-        api.get('/forecasts?limit=50'),
-        api.get('/orders?limit=100'),
-        api.get('/warehouses?limit=100')
-      ]);
-      const sh = shipmentsRes.data.shipments || [];
-      const ba = batchesRes.data || [];
-      const al = alertsRes.data.alerts || [];
-      setShipments(sh); setBatches(ba); setAlerts(al);
-      setForecasts(forecastsRes.data || []);
-      setOrders(ordersRes.data?.orders || ordersRes.orders || ordersRes.data || []);
-      setWarehouses(warehousesRes.data?.warehouses || warehousesRes.warehouses || warehousesRes.data || warehousesRes || []);
-
-      const deliveredCount = sh.filter(s => s.status === 'DELIVERED').length;
-      const expiredBatches = ba.filter(b => new Date(b.expiryDate) < new Date()).length;
-      const criticalAlerts = al.filter(a => a.severity === 'CRITICAL').length;
-      const resolvedAlerts = al.filter(a => a.status === 'RESOLVED').length;
-      const avgTurnover = products.length > 0
-        ? (products.reduce((sum, p) => sum + (p.turnoverRate || 0), 0) / products.length).toFixed(2)
-        : 0;
-      setMetrics({
-        deliveryRate: sh.length > 0 ? ((deliveredCount / sh.length) * 100).toFixed(1) : 0,
-        batchHealth: ba.length > 0 ? (((ba.length - expiredBatches) / ba.length) * 100).toFixed(1) : 100,
-        criticalAlerts, resolvedAlerts, avgTurnover,
-        totalShipments: sh.length, totalBatches: ba.length, totalAlerts: al.length
-      });
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+  // List endpoints are not uniform: shipments → {shipments}, alerts → {alerts},
+  // batches/orders/warehouses/forecasts → {data}. The old code read res.data.shipments
+  // and res.data.alerts (undefined → TypeError), so every KPI rendered as "undefined".
+  const listFrom = (res, key) => {
+    if (!res) return [];
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res[key])) return res[key];
+    if (Array.isArray(res.data)) return res.data;
+    if (Array.isArray(res.data?.[key])) return res.data[key];
+    return [];
   };
 
+  // Orders cover the longest chart window (12 weeks of sales vs purchases).
+  const ORDER_WINDOW_DAYS = 90;
+
+  const fetchAllData = async () => {
+    setLoading(true);
+    const since = new Date(Date.now() - ORDER_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    // allSettled: one failing endpoint (e.g. a role without access to forecasts) must not
+    // blank the whole page, as Promise.all did when GET /forecasts returned 404.
+    const results = await Promise.allSettled([
+      api.get('/shipments?limit=100'),
+      api.get('/batches?limit=100'),
+      api.get('/alerts?limit=100'),
+      api.get('/forecasts?limit=10'),
+      api.get(`/orders?limit=1000&since=${encodeURIComponent(since)}`),
+      api.get('/warehouses?limit=100')
+    ]);
+    const value = (i) => (results[i].status === 'fulfilled' ? results[i].value : null);
+    results.forEach((r, i) => { if (r.status === 'rejected') console.warn('Analytics: request', i, 'failed:', r.reason?.message); });
+
+    const sh = listFrom(value(0), 'shipments');
+    const ba = listFrom(value(1), 'batches');
+    const al = listFrom(value(2), 'alerts');
+    setShipments(sh); setBatches(ba); setAlerts(al);
+    setForecasts(listFrom(value(3), 'forecasts'));
+    setOrders(listFrom(value(4), 'orders'));
+    setWarehouses(listFrom(value(5), 'warehouses'));
+
+    const deliveredCount = sh.filter(s => s.status === 'DELIVERED').length;
+    const expiredBatches = ba.filter(b => b.expiryDate && new Date(b.expiryDate) < new Date()).length;
+    const activeAlerts = al.filter(a => a.status === 'ACTIVE').length;
+    const criticalActive = al.filter(a => a.status === 'ACTIVE' && a.severity === 'CRITICAL').length;
+    const resolvedAlerts = al.filter(a => a.status === 'RESOLVED').length;
+    // turnoverRate is a stored field that nothing in the app computes yet (default 0):
+    // show "n/a" rather than a misleading 0.00x.
+    const tracked = products.filter(p => (p.turnoverRate || 0) > 0);
+    const avgTurnover = tracked.length
+      ? (tracked.reduce((sum, p) => sum + p.turnoverRate, 0) / tracked.length).toFixed(2)
+      : null;
+    setMetrics({
+      deliveryRate: sh.length > 0 ? ((deliveredCount / sh.length) * 100).toFixed(1) : null,
+      batchHealth: ba.length > 0 ? (((ba.length - expiredBatches) / ba.length) * 100).toFixed(1) : null,
+      activeAlerts, criticalActive, resolvedAlerts, avgTurnover, turnoverTracked: tracked.length,
+      totalShipments: sh.length, totalBatches: ba.length, totalAlerts: al.length
+    });
+    setLoading(false);
+  };
+
+  const pctOrNA = (v) => (v === null || v === undefined ? 'n/a' : `${v}%`);
   const kpis = [
-    { label: 'Delivery rate', value: `${metrics.deliveryRate}%`, sub: `${metrics.totalShipments} shipments`, accent: 'linear-gradient(90deg, var(--gradient-sky), var(--gradient-mint))' },
-    { label: 'Batch health', value: `${metrics.batchHealth}%`, sub: `${metrics.totalBatches} batches`, accent: 'linear-gradient(90deg, var(--gradient-mint), var(--gradient-lavender))' },
-    { label: 'Avg turnover', value: `${metrics.avgTurnover}x`, sub: 'Annual rotation', accent: 'linear-gradient(90deg, var(--gradient-lavender), var(--gradient-sky))' },
-    { label: 'Active alerts', value: metrics.criticalAlerts, sub: `${metrics.resolvedAlerts} resolved`, accent: 'linear-gradient(90deg, var(--gradient-peach), var(--gradient-rose))' },
+    { label: 'Delivery rate', value: pctOrNA(metrics.deliveryRate), sub: `${metrics.totalShipments ?? 0} shipments`, accent: 'linear-gradient(90deg, var(--gradient-sky), var(--gradient-mint))' },
+    { label: 'Batch health', value: pctOrNA(metrics.batchHealth), sub: `${metrics.totalBatches ?? 0} batches (not expired)`, accent: 'linear-gradient(90deg, var(--gradient-mint), var(--gradient-lavender))' },
+    { label: 'Avg turnover', value: metrics.avgTurnover ? `${metrics.avgTurnover}x` : 'n/a', sub: metrics.avgTurnover ? `Annual rotation (${metrics.turnoverTracked} SKUs)` : 'Not tracked yet', accent: 'linear-gradient(90deg, var(--gradient-lavender), var(--gradient-sky))' },
+    { label: 'Active alerts', value: metrics.activeAlerts ?? 0, sub: `${metrics.criticalActive ?? 0} critical · ${metrics.resolvedAlerts ?? 0} resolved`, accent: 'linear-gradient(90deg, var(--gradient-peach), var(--gradient-rose))' },
   ];
 
   return (

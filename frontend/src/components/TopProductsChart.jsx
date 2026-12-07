@@ -24,7 +24,7 @@ const TopProductsChart = ({ products, orders }) => {
   const productSales = {};
 
   orders.forEach(order => {
-    if (order.type === 'SALES') {
+    if (order.type === 'SALES' && order.status !== 'CANCELLED') {
       order.items?.forEach(item => {
         const productId = item.product?._id || item.product;
         if (!productSales[productId]) {
@@ -107,7 +107,7 @@ const TopProductsChart = ({ products, orders }) => {
   return (
     <div className="card" style={{ height: '400px' }}>
       <h3 style={{ fontSize: '18px', fontWeight: '600', marginBottom: '20px', textTransform: 'uppercase' }}>
-        🏆 Top Selling Products
+        🏆 Top Selling Products (last 90 days)
       </h3>
       <Bar data={chartData} options={options} />
     </div>
