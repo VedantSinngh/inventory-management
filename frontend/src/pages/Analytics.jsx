@@ -21,7 +21,9 @@ const Analytics = () => {
   const [skuMargins, setSkuMargins] = useState([]);
   const [plSummary, setPlSummary] = useState([]);
 
-  useEffect(() => { fetchAllData(); fetchFinanceData(); }, []);
+  // The API client is created asynchronously by InventoryContext (null on first render);
+  // calling it before then threw "Cannot read properties of null" and left the KPIs undefined.
+  useEffect(() => { if (api) { fetchAllData(); fetchFinanceData(); } }, [api]);
 
   const fetchFinanceData = async () => {
     try {

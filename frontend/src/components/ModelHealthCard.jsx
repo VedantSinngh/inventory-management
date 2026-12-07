@@ -40,7 +40,7 @@ const ModelHealthCard = () => {
     }
   };
 
-  useEffect(() => { if (allowed) load(); }, [allowed]);
+  useEffect(() => { if (allowed && api) load(); }, [allowed, api]);
 
   if (!allowed) return null;
 
